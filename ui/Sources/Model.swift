@@ -329,6 +329,10 @@ final class EmuModel: ObservableObject {
     @Published var hideButtons: Bool = UserDefaults.standard.bool(forKey: "hideButtons") {
         didSet { UserDefaults.standard.set(hideButtons, forKey: "hideButtons") }
     }
+    /// Settings > Interface > Centre Screen: Adaptive puts the screen mid-height, not down against the Home button.
+    @Published var centreScreen: Bool = UserDefaults.standard.bool(forKey: "centreScreen") {
+        didSet { UserDefaults.standard.set(centreScreen, forKey: "centreScreen") }
+    }
     /// 3D view: the display's LCD pixel simulation (Phone3DController.lcdSim). UserDefaults, applies at once.
     @Published var lcdSim: Bool = Phone3DController.lcdSim {
         didSet {

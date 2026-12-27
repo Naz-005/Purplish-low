@@ -413,7 +413,7 @@ struct PhoneView: View {
     /// Adaptive: the iOS screen (device aspect) takes the full width, the Home button centred below it. No drawn body
     /// or side buttons (top bar: volume and Sleep/Wake buttons). Short host: the screen shrinks to fit.
     private func adaptiveLayout(W: CGFloat, H: CGFloat, ins: EdgeInsets, bar: Bool) -> Layout {
-        // Bottom-aligned: Home button just above the host's home indicator, screen just above it with a small gap.
+        // Bottom-aligned (unless Centre Screen): Home button just above the host's home indicator, screen just above it with a small gap.
         // below the top bar (volume, menu, Sleep/Wake: glass buttons ~36 pt tall), so it never covers the status bar
         // (side column host: the buttons are beside the screen, not above it; no top bar: they sit beside Home)
         let topGap = PlatformInfo.isMac ? ins.top + 18 : PhoneView.sideColumn(ins) || !bar ? max(ins.top, 8) + 8 : PhoneView.barTop(ins, adaptive: true) + 44
@@ -426,7 +426,10 @@ struct PhoneView: View {
         let r = px.height / px.width                    // 1.5 iPhone 4, 1.775 iPhone 5
         let sw = min(W - ins.leading - ins.trailing, (hy - home / 2 - gap - topGap) / r)
         let sh = sw * r
-        return Layout(sw: sw, sh: sh, sy: hy - home / 2 - gap - sh / 2, home: home, hy: hy)
+        // Centre Screen: middle of the display, but never over the top bar or the Home row.
+        let low = hy - home / 2 - gap - sh / 2
+        let sy = m.centreScreen && !PlatformInfo.isMac ? min(max(H / 2, topGap + sh / 2), low) : low
+        return Layout(sw: sw, sh: sh, sy: sy, home: home, hy: hy)
     }
 
     /// iPhone 4 at real size.
