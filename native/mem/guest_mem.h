@@ -222,6 +222,9 @@ public:
     // install/release only, never per access: jetsam ranks victims by it (kern/proc.cpp).
     std::atomic<int64_t> pool_frames{0};
     std::atomic<bool> sc_private{false};
+    // The task draws the screen: an app, SpringBoard or backboardd (set at exec, kern/proc.cpp). While its threads run
+    // (a suspended app's are parked) they may grow their code in the JIT governor's red state (cpu/dual_map.cpp).
+    std::atomic<bool> ui_task{false};
     // Per-page instead (32-bit tasks, shared-cache text; IOSUSER_SC_PERPAGE=0: off, whole task as before): a store
     // into a page of [sc_text_lo, sc_text_hi) sets the page's bit here, bumps sc_pages_gen and marks the page
     // hooked in the cross-task space (sc_page_hook, before the store lands). The task's Jits translate only those

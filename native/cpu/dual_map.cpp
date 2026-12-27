@@ -12,6 +12,7 @@
 #include <mutex>
 #include <thread>
 #include <string>
+#include <utility>
 #include <vector>
 #include <cerrno>
 #include <cstdarg>
@@ -569,10 +570,10 @@ struct Pool {
                     if (top > bump && top - bump > largest) largest = top - bump;
                     fprintf(stderr, "[jit] pool @%.0f s: live %.1f MB, high-water %.1f MB of %zu MB, %zu free slices (largest free %.1f MB), far links %llu, "
                                     "chunk tails %.1f MB live (%.1f MB total); SC space %.1f MB (%llu blocks to task spaces), %zu task spaces %.1f MB; "
-                                    "reclaims %llu (%.1f MB), alloc failures %llu, smaller chunks %llu, CodeMemoryLow exits %llu; given back %.1f MB, refaulted %zu pages; governor level %d, refusals %llu\n",
+                                    "reclaims %llu (%.1f MB), alloc failures %llu, smaller chunks %llu, CodeMemoryLow exits %llu; given back %.1f MB, refaulted %zu pages; governor level %d, refusals %llu, let through: %llu thread starts, %llu small chunks\n",
                             secs(), live / 1048576.0, hw() / 1048576.0, size >> 20, freed.size(), largest / 1048576.0, dynarmic_jit_far_links(),
                             tails / 1048576.0, dynarmic_jit_tail_waste() / 1048576.0, sc / 1048576.0, dynarmic_jit_sc_overflow(), nt, task / 1048576.0,
-                            rc, rb / 1048576.0, af, sm, bl, given_bytes / 1048576.0, refaulted, gov_level.load(), gov_refusals);
+                            rc, rb / 1048576.0, af, sm, bl, given_bytes / 1048576.0, refaulted, gov_level.load(), gov_refusals, gov_starts, gov_grows);
                     unsigned long long sf = 0, sn = 0, su = 0, sr = 0;
                     dynarmic_jit_site_stats(&sf, &sn, &su, &sr);
                     if (sf | sn)
@@ -727,7 +728,15 @@ struct Pool {
     // pages again until the governor leaves red. A little more footprint beats stopping iOS.
     std::atomic<bool> tight_off{false};
     static constexpr size_t kBootFloor = 160u << 20;
-    unsigned long long gov_refusals = 0;
+    // A new thread's (16-64 KB) or task's (256 KB) first chunk may take given-back pages in red when no resident hole
+    // fits: refused, the kernel kills the task after 10 s, launchd and SpringBoard too. Code growth stays held back.
+    static constexpr size_t kStartMax = 256u << 10;
+    static inline thread_local bool t_starting = false;   // purplish_jit_pool_starting
+    // Code growth of the running app and the screen's daemons (and of any thread stuck for 5 s), one smallest chunk (dynarmic AddChunk) at a time, in red
+    // only: refused, the app froze for 30 s and was then closed. Critical still holds it back.
+    static constexpr size_t kGrowMax = 64u << 10;
+    static inline thread_local bool t_growing = false;    // purplish_jit_pool_growing
+    unsigned long long gov_refusals = 0, gov_starts = 0, gov_grows = 0;
     bool resident_range(size_t off, size_t len) const {
         if (given.empty()) return true;
         for (size_t p = off / kPg, e = (off + len) / kPg; p < e; p++) if (given[p]) return false;
@@ -741,10 +750,10 @@ struct Pool {
     // whose hint lies in the top region (a shared-cache space whose chunk was halved below 2 MB) may take the
     // top too, so shared-cache code stays together and away from per-task code.
     static constexpr size_t kReach = 120u << 20;
-    bool alloc(size_t len, size_t hint, size_t* out) {
+    bool alloc(size_t len, size_t hint, size_t* out, bool any_page = false) {
         size_t best_i = SIZE_MAX, best_off = 0, best_d = SIZE_MAX, best_len = SIZE_MAX;
         bool best_in = false;
-        const bool tight = gov_level.load(std::memory_order_relaxed) >= 2 && live >= kBootFloor &&
+        const bool tight = !any_page && gov_level.load(std::memory_order_relaxed) >= 2 && live >= kBootFloor &&
                            !tight_off.load(std::memory_order_relaxed);
         auto consider = [&](size_t i, size_t off, size_t slice_len) {
             if (tight && !resident_range(off, len)) return;   // would need new resident pages
@@ -775,6 +784,14 @@ struct Pool {
             if (!big) consider(SIZE_MAX - 1, bump, open);
         }
         if (best_i == SIZE_MAX) {
+            if (tight && t_starting && len <= kStartMax) {
+                gov_starts++;
+                return alloc(len, hint, out, true);
+            }
+            if (tight && t_growing && len <= kGrowMax && gov_level.load(std::memory_order_relaxed) == 2) {
+                gov_grows++;
+                return alloc(len, hint, out, true);
+            }
             if (tight) gov_refusals++;
             return false;
         }
@@ -1084,6 +1101,11 @@ extern "C" bool purplish_jit_pool_mem(size_t* live, size_t* resident, size_t* si
     *resident = g_pool.given_bytes < touched ? touched - g_pool.given_bytes : 0;
     return true;
 }
+
+// The calling thread is making a new guest thread's Jit (Pool::t_starting). Returns the old value, to restore.
+extern "C" bool purplish_jit_pool_starting(bool on) { return std::exchange(Pool::t_starting, on); }
+// The calling thread runs guest code of the app on screen (GuestMem::ui_task), or has waited 5 s for code memory.
+extern "C" void purplish_jit_pool_growing(bool on) { Pool::t_growing = on; }
 
 // Last step before the run ends out of JIT cache (no app left to close): if the governor's red limit is what
 // refuses code memory (only resident pages), lift it until the governor leaves red. Returns true when lifted

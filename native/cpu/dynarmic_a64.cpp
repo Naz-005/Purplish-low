@@ -25,8 +25,19 @@
 #include "mem/guest_mem.h"
 #include "kern/stats.h"
 
+#ifdef OAKNUT_DUAL_MAP
+extern "C" bool purplish_jit_pool_starting(bool on);   // cpu/dual_map.cpp
+extern "C" void purplish_jit_pool_growing(bool on);    // cpu/dual_map.cpp
+#else
+static bool purplish_jit_pool_starting(bool) { return false; }
+static void purplish_jit_pool_growing(bool) {}
+#endif
+
 namespace cpu {
 namespace {
+
+// While a new Jit takes its first chunk: the pool's red limit lets small ones through.
+struct PoolStarting { bool was = purplish_jit_pool_starting(true); ~PoolStarting() { purplish_jit_pool_starting(was); } };
 
 using namespace Dynarmic;
 
@@ -58,7 +69,7 @@ thread_local DynarmicA64* t_cur64 = nullptr;   // the Jit running on this host t
 
 class DynarmicA64 final : public Cpu, public A64::UserCallbacks {
 public:
-    DynarmicA64(mem::GuestMem& m, bool trace) : mem_(m), trace_(trace), slot_(alloc_slot()) {
+    DynarmicA64(mem::GuestMem& m, bool trace) : mem_(m), trace_(trace), slot_(slot_hold_.i) {
         A64::UserConfig cfg;
         cfg.callbacks = this;
         cfg.processor_id = slot_;
@@ -154,6 +165,7 @@ public:
         // Uncaught, the bad_alloc ended the whole app.
         for (int n = 0; n < 50 && !owner; n++) {
             try {
+                PoolStarting starting;
                 owner = task_jit(mem_, base_cfg_, fresh);
             } catch (const std::bad_alloc&) {
                 dynarmic_jit_reclaim(16u << 20);
@@ -168,7 +180,7 @@ public:
 #ifdef IOSUSER_SOFTMEM
         mem_.jit_detach(&presence_);
 #endif
-        monitor64().ClearProcessor(slot_); free_slot(slot_); }
+    }
 
     // --- Cpu ---
     bool is64() const override { return true; }
@@ -177,6 +189,7 @@ public:
         while (!stop_) {
             in_run_ = true;
             t_cur64 = this;
+            purplish_jit_pool_growing(mem_.ui_task.load(std::memory_order_relaxed) || code_memory_overdue(cmw_n_, cmw_since_));   // each time: exec changes it
 #ifdef OAKNUT_DUAL_MAP
             if (sc_on_.load(std::memory_order_relaxed) && mem_.sc_private.load(std::memory_order_relaxed)) leave_shared_space();
 #endif
@@ -478,6 +491,9 @@ public:
 private:
 #endif
     bool trace_;
+    // A member, so a constructor that throws (no code memory: bad_alloc, retried by make_dynarmic_a64) frees its slot
+    // too. Freed after jit_, being declared before it.
+    struct SlotHold { const size_t i = alloc_slot(); ~SlotHold() { monitor64().ClearProcessor(i); free_slot(i); } } slot_hold_;
     size_t slot_;
     uint64_t tpidrro_ = 0, tpidr_ = 0;
     std::atomic<bool> stop_{false};
@@ -594,6 +610,7 @@ std::unique_ptr<Cpu> make_dynarmic_a64(mem::GuestMem& mem, bool trace, std::shar
     const auto t0 = std::chrono::steady_clock::now();
     for (unsigned n = 0;; n++) {
         try {
+            PoolStarting starting;
             return std::make_unique<DynarmicA64>(mem, trace);
         } catch (const std::bad_alloc&) {
             if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(10)) {

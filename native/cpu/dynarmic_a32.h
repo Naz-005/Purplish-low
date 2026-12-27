@@ -41,6 +41,7 @@ void set_pool_victim(PoolVictimFn fn);
 // One wait for code memory by a running thread (reclaim, back off; after 30 s the pool victim, as A32 does).
 // `n` counts waits since code memory was last there (reset it to 0 then), `since_ticks` is internal state.
 void code_memory_wait(unsigned& n, int64_t& since_ticks, const char* what);
+bool code_memory_overdue(unsigned n, int64_t since_ticks);   // waited 5 s: small chunks allowed in red
 // Guest PCs in [lo,hi) hold identical code in every task (dyld shared cache): translate once, share (needs the dual-map JIT).
 void set_shared_code_range(uint32_t lo, uint32_t hi);
 // armv7 dyld's text: translated in the same cross-task space as the shared cache (kern/kernel.cpp load_image).

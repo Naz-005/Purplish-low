@@ -151,9 +151,13 @@ extern "C" size_t dynarmic_jit_reclaim(size_t want);
 #ifdef OAKNUT_DUAL_MAP
 extern "C" bool purplish_jit_pool_usage(size_t* live, size_t* high_water, size_t* size);   // cpu/dual_map.cpp
 extern "C" bool purplish_jit_pool_relax(void);                                            // cpu/dual_map.cpp
+extern "C" bool purplish_jit_pool_starting(bool on);                                      // cpu/dual_map.cpp
+extern "C" void purplish_jit_pool_growing(bool on);    // cpu/dual_map.cpp
 #else
 static bool purplish_jit_pool_usage(size_t*, size_t*, size_t*) { return false; }
 static bool purplish_jit_pool_relax() { return false; }
+static bool purplish_jit_pool_starting(bool) { return false; }
+static void purplish_jit_pool_growing(bool) {}
 #endif
 // The pool cannot supply code memory however long we wait (everything left is in use by running code):
 // a logged, controlled end of the run instead of an uncaught bad_alloc.
@@ -181,6 +185,9 @@ struct CodeMemoryWait {
     std::chrono::steady_clock::time_point since{};
     std::chrono::steady_clock::time_point next_bg_try{};
     unsigned n = 0;
+    // Stuck for 5 s: the thread may take one small chunk in red too (purplish_jit_pool_growing). A daemon that waited
+    // the full 30 s had the app on screen closed to free code memory for it.
+    bool overdue() const { return n && std::chrono::steady_clock::now() - since > std::chrono::seconds(5); }
     bool again(const char* what, std::chrono::seconds limit = std::chrono::seconds(0)) {
         auto now = std::chrono::steady_clock::now();
         if (n++ == 0) since = now;
@@ -217,6 +224,13 @@ struct CodeMemoryWait {
         return true;
     }
 };
+
+bool code_memory_overdue(unsigned n, int64_t since_ticks) {
+    CodeMemoryWait w;
+    w.n = n;
+    w.since = std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(since_ticks));
+    return w.overdue();
+}
 
 void code_memory_wait(unsigned& n, int64_t& since_ticks, const char* what) {
     CodeMemoryWait w;
@@ -313,6 +327,7 @@ public:
         CodeMemoryWait wait;
         while (!stop_) {
             g_cur = this;
+            purplish_jit_pool_growing(mem_.ui_task.load(std::memory_order_relaxed) || wait.overdue());   // each time: exec changes it
             if (sc_on_.load(std::memory_order_relaxed)) {
                 if (mem_.sc_private.load(std::memory_order_relaxed)) drop_shared_code();
                 else sync_sc_pages();
@@ -666,6 +681,7 @@ static std::unique_ptr<A32::Jit> new_jit(A&&... a) {
     CodeMemoryWait wait;
     for (;;) {
         try {
+            struct Starting { bool was = purplish_jit_pool_starting(true); ~Starting() { purplish_jit_pool_starting(was); } } starting;
             auto j = std::make_unique<A32::Jit>(std::forward<A>(a)...);
             j->SetFpscr(default_fpscr());
             return j;

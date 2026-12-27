@@ -36,6 +36,8 @@ extern "C" unsigned pthread_mach_thread_np(pthread_t);
 
 namespace kern {
 
+static bool draws_screen(const Task& t);   // below is_app
+
 std::string open_write_path(Kernel& k, const std::string& g, const std::string& cwd, int flags);   // kern/bsd_file.cpp
 
 namespace {
@@ -394,6 +396,7 @@ Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::str
     {
         std::lock_guard<std::mutex> g(k.ipc.mu);
         t.exe = exe;
+        t.mem->ui_task.store(draws_screen(t), std::memory_order_relaxed);
         t.home = env_home(envp);
 #ifndef IOS_USER_COOPERATIVE
         qos::note_exe(t);
@@ -2283,6 +2286,11 @@ uint64_t steady_ns() {
     return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 }  // namespace
+// GuestMem::ui_task: an app, or one of the two processes every frame needs.
+static bool draws_screen(const Task& t) {
+    const std::string name = t.exe.substr(t.exe.rfind('/') + 1);
+    return is_app(t) || name == "SpringBoard" || name == "backboardd";
+}
 
 bool Kernel::kill_for_memory(bool suspended_only, uint64_t crit_since_ns) {
     std::lock_guard<std::mutex> lk(ipc.mu);
