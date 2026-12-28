@@ -30,7 +30,7 @@ list(APPEND LEGAL_TEXTS "${CMAKE_CURRENT_SOURCE_DIR}/../../THIRD_PARTY_NOTICES.m
 # overlay with: the guest OpenGLES override (gles-public build, native/gles/guest/make-guest-gles.sh) and
 # the iOS 6 GSCapabilities plist.
 set(IPSW_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../native/ipsw")
-set(IPSW_SOURCES "${IPSW_DIR}/zip.cpp" "${IPSW_DIR}/crypt.cpp" "${IPSW_DIR}/udif.cpp" "${IPSW_DIR}/hfsplus.cpp"
+set(IPSW_SOURCES "${IPSW_DIR}/zip.cpp" "${IPSW_DIR}/crypt.cpp" "${IPSW_DIR}/udif.cpp" "${IPSW_DIR}/hfsplus.cpp" "${IPSW_DIR}/apfs.cpp"
     "${IPSW_DIR}/build.cpp" "${IPSW_DIR}/http_dev.mm" "${IPSW_DIR}/package.mm" "${IPSW_DIR}/jailbreak.cpp")
 # Default: the fat armv6+armv7+arm64 build core.sh makes in the core build dir (native/gles/guest/make-guest-gles.sh,
 # from this repo only).

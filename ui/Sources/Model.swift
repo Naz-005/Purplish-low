@@ -540,6 +540,7 @@ final class EmuModel: ObservableObject {
                            DeviceColor(name: "Silver", model: "iphone6_silver", swatch: 0xe2e3e4, front: 0xf4f4f5),
                            DeviceColor(name: "Gold", model: "iphone6_gold", swatch: 0xe3ccb4, front: 0xf4f4f5)]),
         DeviceDef(id: "n71ap", name: "iPhone 6s", os: "9.3.5", model: "iphone6s_spacegray", profile: "ios9.3.5:n71ap", spec: .iphone6s,
+                  extraFirmwares: [FirmwareDef(os: "10.3.3", profile: "ios10.3.3:n71ap", beta: true)],
                   colors: [DeviceColor(name: "Space Gray", model: "iphone6s_spacegray", swatch: 0xb5b6bb, front: 0x0a0a0a),
                            DeviceColor(name: "Silver", model: "iphone6s_silver", swatch: 0xe1e2e3, front: 0xf4f4f5),
                            DeviceColor(name: "Gold", model: "iphone6s_gold", swatch: 0xe2cab2, front: 0xf4f4f5),
