@@ -889,6 +889,7 @@ struct DeviceMenuSheet: View {
         }
         .presentationDetents([.height(height)])   // as tall as its rows; scrolls where the host is shorter
         .presentationDragIndicator(.visible)
+        .blurredSheet()
         .tint(.white)
         .preferredColorScheme(.dark)
     }
