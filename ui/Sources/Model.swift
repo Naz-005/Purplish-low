@@ -793,6 +793,7 @@ final class EmuModel: ObservableObject {
         }
         if ph != phase && (ph == .booting || ph == .failed) { rotation = 0 }   // every boot starts portrait
         if ph != phase { phase = ph }
+        if shutDownQueued { shutDown() }
         if ph == .installing || ph == .priming { restoring = true; restoreHeld = false }
         else if restoring && !restoreHeld && ph != .needRootfs && ph != .failed {
             // Done: show 100% before the phone comes up.
@@ -893,6 +894,19 @@ final class EmuModel: ObservableObject {
         backend.start()
         openPhone()
     }
+
+    /// Menu > Shut Down: always ends at the device picker. iOS up: it shuts itself down, and the host powers it off if it
+    /// is not down in 5 s (hung), or at once if launchd is gone. The .off phase then brings the picker (tick). Too early
+    /// in a boot for either: asked again until it takes. Emulator stopped (.failed): nothing to end, just the picker.
+    func shutDown() {
+        guard phase == .booting || phase == .running else {
+            shutDownQueued = false
+            withAnimation(.easeInOut(duration: 0.4)) { showPhone = false }
+            return
+        }
+        shutDownQueued = !(backend.shutDown(force: false) || backend.shutDown(force: true))
+    }
+    private var shutDownQueued = false
 
     /// Restore tapped while .needRootfs.
     func buildRootfs() {

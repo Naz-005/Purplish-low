@@ -735,7 +735,7 @@ struct StageWindowView: View {
             Text(m.startupError?.title ?? (m.status.hasPrefix("iOS stopped") ? "iOS stopped" : "Could not start"))
                 .font(.headline)
             if let t = m.startupError?.text { Text(t).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
-            Button("Shut Down") { _ = m.backend.shutDown(force: true) }
+            Button("Shut Down") { m.shutDown() }
                 .buttonStyle(.bordered)
         }
         .padding(16)
@@ -748,16 +748,12 @@ struct StageWindowView: View {
         // Every button stays while the bar is up, off (disabled) once iOS stops: at shut down iOS is off before the
         // phone goes, and dropping them shrank the capsule to the gear (it slid left) just as it faded.
         HStack(spacing: 2) {
+            // On even when iOS has stopped: the way back to the device picker.
+            Button { m.shutDown() } label: { Image(systemName: "power") }
+                .accessibilityLabel("Shut Down")
+                .modifier(BarItem(tip: "Shut Down", color: .red))
+                .disabled(!m.showPhone)
             Group {
-                // A plain button, not a Menu: a Menu's label draws monochrome (the red came out grey).
-                // Force Shut Down: right-click.
-                Button { _ = m.backend.shutDown(force: false) } label: { Image(systemName: "power") }
-                    .contextMenu {
-                        Button("Shut Down") { _ = m.backend.shutDown(force: false) }
-                        Button("Force Shut Down") { _ = m.backend.shutDown(force: true) }
-                    }
-                    .accessibilityLabel("Shut Down")
-                    .modifier(BarItem(tip: "Shut Down · right-click for Force Shut Down", color: .red))
                 // Home and Sleep/Wake: on the phone itself (and the Device menu, ⇧⌘H / ⌘L).
                 barButton("rotate.right", m.rotation == 0 ? "Rotate to Landscape (⌘→)" : "Rotate to Portrait (⌘→)") { MacActions.rotate(m) }
                     .disabled(!MacActions.canQuarterTurn(m))
