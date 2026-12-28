@@ -55,6 +55,7 @@ cp "$HERE/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/data/store/catalog.db" "$R/catalog.db"   # the App Store's catalog (tools/store)
 cp "$ROOT/ui/boot.jpeg" "$R/boot.jpeg"
 cp "$ROOT/ui/boot7.png" "$R/boot7.png"
+cp "$ROOT"/{THIRD_PARTY_NOTICES.md,LICENSE,native/gles/vendor/COPYING,art/icon-512.png} "$ROOT"/legal/*.txt "$R/"   # Settings > About
 cp "$ROOT/3d/iphone4_black/iphone4_black.usdz" "$R/iphone4_black.usdz"   # 3D phones (exported from 3d/<model>/<model>.blend or 3d/iphone4-4s, 3d/iphone5-5s)
 cp "$ROOT/3d/iphone4_white/iphone4_white.usdz" "$R/iphone4_white.usdz"
 cp "$ROOT/3d/iphone4s_black/iphone4s_black.usdz" "$R/iphone4s_black.usdz"

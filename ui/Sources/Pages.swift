@@ -17,6 +17,7 @@ struct StartNav: View {
                     case .graphics: GraphicsPage()
                     case .jit: JITPage()
                     case .storage: StoragePage()
+                    case .about: AboutPage()
                     }
                 }
                 .toolbar {
@@ -67,6 +68,7 @@ struct SettingsPage: View {
             }
 
             Section {
+                NavigationLink(value: Route.about) { Label("About", systemImage: "info.circle") }
             } footer: {
                 Text(Self.versionText)
                     .font(.footnote)

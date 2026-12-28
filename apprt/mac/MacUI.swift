@@ -70,7 +70,7 @@ struct MacSettingsView: View {
                 case .device: DeviceSettingsTab()
                 case .graphics: GraphicsSettingsTab()
                 case .storage: NavigationStack { StoragePage() }
-                case .about: AboutSettingsTab()
+                case .about: NavigationStack { AboutSettingsTab() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -146,19 +146,9 @@ private struct AboutSettingsTab: View {
     @EnvironmentObject var m: EmuModel
     var body: some View {
         Form {
-            Section {
-                VStack(spacing: 6) {
-                    Image(nsImage: NSApp.applicationIconImage)   // the app icon (build.sh puts it in the bundle)
-                        .resizable().interpolation(.high)
-                        .frame(width: 96, height: 96)
-                    Text("Purplish").font(.title2.bold())
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-            }
-            Section {
-                LabeledContent("Version") { Text(SettingsPage.versionText.replacingOccurrences(of: "Purplish ", with: "")) }
-                if m.perfLog && !m.status.isEmpty {
+            Section { AboutHeader().padding(.vertical, 6) }
+            if m.perfLog && !m.status.isEmpty {
+                Section {
                     LabeledContent("Status") { Text(m.status).font(.system(.caption, design: .monospaced)).lineLimit(2) }
                 }
             }
@@ -174,6 +164,7 @@ private struct AboutSettingsTab: View {
                     }
                 }
             }
+            Section { LegalNoticesLink() }
         }
         .formStyle(.grouped)
     }

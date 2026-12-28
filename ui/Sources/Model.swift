@@ -4,7 +4,7 @@ import Metal
 import os
 #endif
 
-enum Route: Hashable { case device, interface, graphics, jit, storage }
+enum Route: Hashable { case device, interface, graphics, jit, storage, about }
 
 /// How the running phone is shown. fit (default): real size when the whole body fits, else scaled down to fit, centred;
 /// real: the 3D model at real size, resting at the bottom (as the drawn phone was), bezels trimmed on a short host;
