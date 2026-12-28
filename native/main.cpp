@@ -152,7 +152,7 @@ extern "C" void purplish_jit_pool_probe(const char* docs);   // cpu/dual_map.cpp
 extern "C" bool purplish_jit_pool_verify(bool reprepare);   // cpu/dual_map.cpp
 extern "C" bool purplish_jit_pool_setup_late(void);   // cpu/dual_map.cpp
 extern "C" const char* purplish_jit_mode(void);   // cpu/dual_map.cpp
-extern "C" void purplish_jit_governor_hooks(int (*pressure)(const char*), bool (*kill)(int mode, uint64_t crit_since_ns));   // cpu/dual_map.cpp
+extern "C" void purplish_jit_governor_hooks(int (*pressure)(const char*), int (*kill)(int mode, uint64_t crit_since_ns));   // cpu/dual_map.cpp
 extern "C" int ios_user_memory_pressure(const char* why) {
 #ifdef OAKNUT_DUAL_MAP
     purplish_jit_pool_trim();
@@ -949,8 +949,8 @@ int main(int argc, char** argv) {
     // The governor closes one suspended app per decision and waits for the footprint to fall (xnu memorystatus).
     purplish_jit_governor_hooks([](const char* why) { return s_pool_k->relieve_memory_pressure(why, 1); },
                                 [](int mode, uint64_t crit_since_ns) {
-                                    return mode == 0 ? s_pool_k->kill_for_code_pool(true)
-                                                     : s_pool_k->kill_for_memory(mode == 1, crit_since_ns);
+                                    return mode == 0 ? (int)s_pool_k->kill_for_code_pool(true)
+                                                     : s_pool_k->kill_for_memory((kern::Kernel::KillScope)(mode - 1), crit_since_ns);
                                 });
 #endif
     g_host_pressure = [](const char* why) { return s_pool_k->relieve_memory_pressure(why); };
@@ -1264,6 +1264,11 @@ int main(int argc, char** argv) {
         fprintf(stderr, "ios-user: iOS %s: %zu tasks ended in %.2f s\n", (howto & 8) ? "powered off" : "restarting", k.tasks.size(),
                 since_start() - t0);
         fflush(stderr);
+        if (howto & 8) {   // off, maybe for long, or another iOS next: give back what only a running iOS needs
+            k.drop_cache_templates();
+            cpu::release_shared_code();
+            malloc_zone_pressure_relief(nullptr, 0);
+        }
         gfxDev->resetForBoot();   // the last boot's framebuffer and layers must not show on the next boot's first swap
         if (howto & 8) spinner_before_off();
         if (spinning.exchange(false)) {   // black until the next boot's first frame (the host may show its own page)

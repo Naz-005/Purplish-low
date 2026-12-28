@@ -149,6 +149,8 @@ static void footprint(double* fp_mb, double* avail_mb) {
     task_vm_info_data_t ti; mach_msg_type_number_t c = TASK_VM_INFO_COUNT;
     *fp_mb = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&ti, &c) == KERN_SUCCESS ? ti.phys_footprint / 1048576.0 : -1;
     *avail_mb = os_proc_available_memory() / 1048576.0;
+    // Test: a smaller phone's memory limit (native/cpu/dual_map.cpp, the JIT governor's fake budget).
+    if (const char* b = getenv("IOSUSER_JIT_BUDGET_MB")) *avail_mb = atol(b) - *fp_mb;
 }
 
 // App log line: to run.log (stderr is dup'ed there) with a timestamp, and to the status label.
@@ -2012,6 +2014,18 @@ __attribute__((constructor(101))) static void early_ctor(void) {
     const char* h = getenv("HOME");
     stage_start(h);
     stage("ctor");
+    // Test memory budget (IOSUSER_JIT_BUDGET_MB=<MB> in Documents/purplish.env): the JIT governor starts with the pool,
+    // before main() reads that file.
+    if (h && !getenv("IOSUSER_JIT_BUDGET_MB"))
+        if (FILE* ef = fopen((std::string(h) + "/Documents/purplish.env").c_str(), "r")) {
+            char ln[256];
+            while (fgets(ln, sizeof ln, ef))
+                if (strncmp(ln, "IOSUSER_JIT_BUDGET_MB=", 22) == 0 && atol(ln + 22) > 0) {
+                    ln[strcspn(ln, "\r\n")] = 0;
+                    setenv("IOSUSER_JIT_BUDGET_MB", ln + 22, 1);
+                }
+            fclose(ef);
+        }
     // PURPLISH_PERF=1 -> the emulator's IOSUSER_PERF (read by perf.cpp's static initializer, after this one).
     // Off: drop a previous run's perf.log so run.sh does not fetch a stale one.
     // Launch env, else Documents/purplish.env (Settings > JIT > Performance Log): read here, before the JIT pool's

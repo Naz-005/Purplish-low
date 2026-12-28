@@ -5,6 +5,7 @@
 // Memory goes through the callbacks for now (no page table / fastmem yet): correct first, fast later.
 #include "cpu/dynarmic_a32.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -27,10 +28,10 @@
 
 #ifdef OAKNUT_DUAL_MAP
 extern "C" bool purplish_jit_pool_starting(bool on);   // cpu/dual_map.cpp
-extern "C" void purplish_jit_pool_growing(bool on);    // cpu/dual_map.cpp
+extern "C" void purplish_jit_pool_growing(int level, bool overdue);   // cpu/dual_map.cpp
 #else
 static bool purplish_jit_pool_starting(bool) { return false; }
-static void purplish_jit_pool_growing(bool) {}
+static void purplish_jit_pool_growing(int, bool) {}
 #endif
 
 namespace cpu {
@@ -68,6 +69,7 @@ class DynarmicA64;
 thread_local DynarmicA64* t_cur64 = nullptr;   // the Jit running on this host thread (shared-space callbacks)
 
 class DynarmicA64 final : public Cpu, public A64::UserCallbacks {
+    CpuCount count_;
 public:
     DynarmicA64(mem::GuestMem& m, bool trace) : mem_(m), trace_(trace), slot_(slot_hold_.i) {
         A64::UserConfig cfg;
@@ -186,10 +188,11 @@ public:
     bool is64() const override { return true; }
     bool in_guest() const override { return in_run_.load(); }
     void run() override {
+        CodeMemoryWait wait;
         while (!stop_) {
             in_run_ = true;
             t_cur64 = this;
-            purplish_jit_pool_growing(mem_.ui_task.load(std::memory_order_relaxed) || code_memory_overdue(cmw_n_, cmw_since_));   // each time: exec changes it
+            purplish_jit_pool_growing(mem_.grow_level.load(std::memory_order_relaxed), wait.overdue());   // each time: exec changes it
 #ifdef OAKNUT_DUAL_MAP
             if (sc_on_.load(std::memory_order_relaxed) && mem_.sc_private.load(std::memory_order_relaxed)) leave_shared_space();
 #endif
@@ -213,10 +216,10 @@ public:
             }
             if (Has(hr, HaltReason::UserDefined1)) break;
             if (Has(hr, HaltReason::CodeMemoryLow)) {   // no code memory for the next block: wait, retry the same PC
-                code_memory_wait(cmw_n_, cmw_since_, "running thread");
+                wait.at(jit_->GetPC());
+                wait.again("running thread");
                 continue;
             }
-            cmw_n_ = 0;
         }
     }
     void halt() override { stop_ = true; jit_->HaltExecution(); }
@@ -500,8 +503,6 @@ private:
     std::atomic<int> sample_pid_{-1};
     std::atomic<bool> in_run_{false};
     bool precise_ = false;
-    unsigned cmw_n_ = 0;
-    int64_t cmw_since_ = 0;
     const char* pending_fault_ = nullptr;
     uint64_t sample_tid_ = 0;
     A64::Jit* sc_space_ = nullptr;
