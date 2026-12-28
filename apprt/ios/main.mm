@@ -625,6 +625,16 @@ static void set_exec_rule(const std::string& rule, bool on) {
     if (v.empty()) unsetenv("IOSUSER_EXEC_ENV");
     else setenv("IOSUSER_EXEC_ENV", v.c_str(), 1);
 }
+// Drops every rule that starts with prefix (a rule whose tail can change after it was set).
+static void clear_exec_rules(const std::string& prefix) {
+    const char* cur = getenv("IOSUSER_EXEC_ENV");
+    for (std::string s = cur ? cur : ""; !s.empty();) {
+        size_t semi = s.find(';');
+        std::string part = s.substr(0, semi);
+        if (part.compare(0, prefix.size(), prefix) == 0) set_exec_rule(part, false);
+        s = semi == std::string::npos ? "" : s.substr(semi + 1);
+    }
+}
 static void set_app_compat_env(bool on) {
     set_exec_rule("/mobile/Applications/:DYLD_INSERT_LIBRARIES=/usr/lib/purplish/appcompat.dylib", on);
 }
@@ -697,12 +707,12 @@ static void seed_cydia_ui(const std::string& ov) {
 
 // PURPLISH_SCREEN=<w>x<h> test switch (purplish.env; native/profile/profile.cpp sizes the panel): fullscreen.dylib
 // (apprt/ios/guest/fullscreen.c) tells every app's UIKit the panel's point size, so apps fill it instead of the
-// 480-point letterbox. iOS 6 only. The rule carries the size, so the one set last boot is remembered to clear it.
+// 480-point letterbox. iOS 6 only.
 extern "C" int purplish_screen_mode(unsigned* w, unsigned* h);   // native/profile/profile.cpp
-static std::string g_fullscreen_rule;
+static const char* const kFullscreenRule = ".app/:DYLD_INSERT_LIBRARIES=/usr/lib/purplish/fullscreen.dylib,PURPLISH_FS_PT=";
 static void seed_fullscreen(const std::string& ov, bool on) {
-    if (!g_fullscreen_rule.empty()) set_exec_rule(g_fullscreen_rule, false);
-    g_fullscreen_rule.clear();
+    // Cleared by prefix: a live panel switch (native/main.cpp g_set_screen) rewrites the size at the end of the rule.
+    clear_exec_rules(kFullscreenRule);
     unsigned w = 0, h = 0;
     const int mode = purplish_screen_mode(&w, &h);   // 0 off, 1 custom panel now, 2 PURPLISH_SCREEN_ADAPTIVE with Adaptive off
     if (!on || !mode) return;
@@ -715,9 +725,7 @@ static void seed_fullscreen(const std::string& ov, bool on) {
         LOG("fullscreen: seed failed (%s)", ec.message().c_str());
         return;
     }
-    g_fullscreen_rule = ".app/:DYLD_INSERT_LIBRARIES=/usr/lib/purplish/fullscreen.dylib,PURPLISH_FS_PT=" +
-                        (mode == 1 ? std::to_string(w / 2) + "x" + std::to_string(h / 2) : std::string("0x0"));   // 0x0: apps stay stock until a live switch
-    set_exec_rule(g_fullscreen_rule, true);
+    set_exec_rule(kFullscreenRule + (mode == 1 ? std::to_string(w / 2) + "x" + std::to_string(h / 2) : std::string("0x0")), true);   // 0x0: apps stay stock until a live switch
     LOG("fullscreen: apps at %ux%u points%s", w / 2, h / 2, mode == 1 ? "" : " (when Adaptive)");
 }
 
