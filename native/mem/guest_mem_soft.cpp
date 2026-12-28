@@ -795,16 +795,19 @@ bool GuestMem::map_shared_file(uint32_t addr, uint32_t len, uint8_t prot, int ho
 bool GuestMem::map_private_file(uint32_t addr, uint32_t len, uint8_t prot, int hostfd, int64_t off) {
     std::lock_guard<std::recursive_mutex> g(mu);
     uint64_t hp = host_page_;
-    if ((addr & (hp - 1)) || (off & (int64_t)(hp - 1)) || !len) return false;
-    uint64_t hlen = ((uint64_t)len + hp - 1) & ~(hp - 1);
-    if ((uint64_t)addr + hlen > (1ull << 32)) return false;
-    // Clean pages stay file-backed and droppable, shared by every task mapping them; a store copies the 4K.
-    void* p = mmap(nullptr, hlen, PROT_READ, MAP_PRIVATE, hostfd, off);
+    // The page table maps 4K pages anywhere, so only the file offset of the host map needs a host page start.
+    const uint64_t skip = (uint64_t)off & (hp - 1);
+    if ((addr & kPageMask) || (off & (int64_t)kPageMask) || off < 0 || !len) return false;
+    uint64_t hlen = (skip + len + hp - 1) & ~(hp - 1);
+    if ((uint64_t)addr + len > (1ull << 32)) return false;
+    // Clean pages stay file-backed and droppable, shared by every task mapping them; a store copies the 4K. (The host
+    // map is never written: every task's pages are F_NOWRITE.)
+    void* p = mmap(nullptr, hlen, PROT_READ, MAP_PRIVATE, hostfd, off - (int64_t)skip);
     if (p == MAP_FAILED) { perror("[mem] mmap MAP_PRIVATE"); if (errno == ENOMEM) dump_host_vm("MAP_PRIVATE"); return false; }
     auto r = std::make_shared<Region>();
     r->base = (uint8_t*)p; r->len = hlen; r->kind = VA_FILE_PRIV; va_add(VA_FILE_PRIV, (int64_t)hlen);
     uint32_t n4 = (uint32_t)((((uint64_t)len + kPageMask) & ~(uint64_t)kPageMask));
-    install(addr, r, r->base, n4, prot, F_NOWRITE);
+    install(addr, r, r->base + skip, n4, prot, F_NOWRITE);
     return true;
 }
 
