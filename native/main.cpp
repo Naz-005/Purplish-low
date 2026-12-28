@@ -282,7 +282,9 @@ static void gles_where(FILE* f) {
 static std::atomic<bool> g_vsync_caps{false};
 static std::string g_vsync_match;   // PURPLISH_VSYNC_APP_MATCH (test switch), written before g_vsync_caps is set
 static int vsync_cap_hz(const std::string& exe) {
+    // iOS 8 moved App Store apps into bundle containers.
     bool app = exe.find("/var/mobile/Applications/") != std::string::npos ||
+               exe.find("/var/mobile/Containers/Bundle/Application/") != std::string::npos ||
                (!g_vsync_match.empty() && exe.find(g_vsync_match) != std::string::npos);
     return app ? 60 : 0;
 }
@@ -898,7 +900,7 @@ int main(int argc, char** argv) {
 
     kern::Kernel k(vfs, profile::os().table(), trace);
     // Experimental 120 Hz: App Store apps
-    // (/var/mobile/Applications) that draw with GL get 60 Hz vsync, so games that step once per frame keep their
+    // (vsync_cap_hz) that draw with GL get 60 Hz vsync, so games that step once per frame keep their
     // speed; backboardd, SpringBoard, stock and UIKit-only apps stay at 120. Test switch: PURPLISH_VSYNC_APP_MATCH=
     // <text> also caps GL users whose executable path holds it. The guard clears the hook before `k` goes away.
     // GL presents of the same apps are paced too (gles_pace).
