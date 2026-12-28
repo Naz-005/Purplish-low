@@ -72,6 +72,8 @@
 #include "ipsw.h"   // native/ipsw: IPSW -> package
 #include "../shared/jb_boot.h"
 #include "../shared/jbme_install.h"
+#include "../shared/mis_shim.h"
+#include "../shared/store_shim.h"
 #include "../shared/ipa_server.h"   // apprt/shared: App Store-style IPA installs
 #include "../shared/store_server.h"   // apprt/shared: backend for the stock App Store app
 #ifdef PURPLISH_HAVE_GLES_SELFTEST
@@ -717,8 +719,22 @@ static void seed_fullscreen(const std::string& ov, bool on) {
     LOG("fullscreen: apps at %ux%u points%s", w / 2, h / 2, mode == 1 ? "" : " (when Adaptive)");
 }
 
+// iOS 8+: installd accepts decrypted IPAs (apprt/shared/mis_shim.h).
+static void seed_mis_shim(const std::string& pkg, const std::string& ov) {
+    std::string dylib = guest_resource(@"misshim");
+    std::error_code ec;
+    std::filesystem::create_directories(ov + "/usr/lib/purplish", ec);
+    if (dylib.empty() || !std::filesystem::copy_file(dylib, ov + "/usr/lib/purplish/misshim.dylib",
+                                                     std::filesystem::copy_options::overwrite_existing, ec) ||
+        !mis_shim_unrestrict_installd(pkg + "/rootfs", ov)) {
+        LOG("misshim: seed failed, installd will refuse IPAs");
+        return;
+    }
+    set_exec_rule(kMisShimRule, true);
+}
+
 static bool seed_app_installer(const std::string& pkg, const std::string& ov) {
-    // App installs (appinstalld + the App Store path) are tested on iOS 3, 4, 5 and 6; other versions boot without them.
+    // App installs are tested on iOS 3 to 7 (App Store path), 8 (App Store path, storeshim) and 9 and 10 (LaunchServices); iPhone OS 1 boots without them here.
     // The per-app fixes (appcompat.dylib) are iOS 6 only.
     set_app_compat_env(false);   // seed_app_compat turns it back on (iOS 6)
     set_exec_rule(kTlsShimRule, false);
@@ -726,7 +742,10 @@ static bool seed_app_installer(const std::string& pkg, const std::string& ov) {
     set_exec_rule(kJbmeRule, false);
     set_exec_rule(kJbmeSbRule, false);
     set_exec_rule(kCydiaUiRule, false);
+    set_exec_rule(kMisShimRule, false);
+    set_exec_rule(kStoreShimRule, false);
     std::string om = os_major();
+    const bool ios8plus = atoi(om.c_str()) >= 8;
     if (om == "3" || om == "4" || om == "5" || om == "6") seed_cydia_ui(ov);
     // armv6 guest (iPod touch 2G, iPhone/3G): tlsshim and the iOS 4 jbme are armv7 only, so dyld would kill what they
     // are put in (iOS 3.1.x gets the armv6 jbme).
@@ -739,8 +758,12 @@ static bool seed_app_installer(const std::string& pkg, const std::string& ov) {
     if (is_ios6()) seed_tls_shim(ov);
     if (om == "7") { seed_tls_shim(ov, @"tlsshim-ios7"); set_exec_rule(kTlsShimAptRule, true); }   // fat arm64 (5s system apps) + armv7
     seed_fullscreen(ov, is_ios6());
-    if (om != "2"&& om != "3" && om != "4" && om != "5" && !is_ios6()) { LOG("iOS %s: app installs and app fixes are off (iOS 2-6 only for now)", om.c_str()); return false; }
+    if (om == "1") { LOG("iOS %s: app installs and app fixes are off (iOS 2 and up only)", om.c_str()); return false; }
     if (is_ios6()) seed_app_compat(ov);
+    if (ios8plus) {
+        seed_mis_shim(pkg, ov);
+        if (store_shim_seed(ov, om == "8" ? guest_resource(@"storeshim") : "")) set_exec_rule(kStoreShimRule, true);
+    }
     // armv6 guests: the armv6 builds (armv6fix.py). iPhone OS 1/2 always are.
     bool v6 = om == "1" || om == "2" || armv6;
     std::string inst = guest_resource(v6 ? @"appinstalld-armv6" : @"appinstalld"), wrap = guest_resource(v6 ? @"syslogd-wrap-armv6" : @"syslogd-wrap");

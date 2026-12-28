@@ -648,7 +648,7 @@ Ret sys_poll(Kernel& k, const uint32_t* a) {
 // ILP32, 44 bytes (0xc02c7398): the same fields with 4-byte pointers and no padding.
 // iOS 8 CFNetwork asks it on every freshly connected TCP socket (32-bit apt methods too: ENOTTY there made it
 // drop the connection, "POSIX: Socket is not connected"). Answered as tcp_getconninfo does: state flags,
-// outbound interface (en0), pending so_error (peeked), addresses, and struct tcp_info as CIAUX_TCP aux data.
+// outbound interface, pending so_error (peeked), addresses, and struct tcp_info as CIAUX_TCP aux data.
 bool conninfo_ioctl(Kernel& k, int hfd, uint32_t req, uint32_t arg, Ret& r) {
     const bool wide = req == 0xc0407398;
     if ((!wide && req != 0xc02c7398) || wide != k.mem().is64 || hfd < 0) return false;
@@ -670,8 +670,13 @@ bool conninfo_ioctl(Kernel& k, int hfd, uint32_t req, uint32_t arg, Ret& r) {
     bool connected = hostio::getpeername(hfd, (sockaddr*)&dst, &dl) == 0;
     if (have_src) net::rewrite_local(&src, sl); else sl = 0;
     if (!connected) dl = 0;
+    // scir_ifindex: lo0 (1) for a loopback peer, else en0 (2). iOS 8 CFNetwork drops a connection whose addresses are
+    // not on that interface ("POSIX: Socket is not connected"): en0 for 127.0.0.1 broke every http://127.0.0.1 load.
+    bool loop = false;
+    if (dst.ss_family == AF_INET) loop = ntohl(((sockaddr_in*)&dst)->sin_addr.s_addr) >> 24 == 127;
+    else if (dst.ss_family == AF_INET6) loop = IN6_IS_ADDR_LOOPBACK(&((sockaddr_in6*)&dst)->sin6_addr);
     put32(4, connected ? 0x2 /* CIF_CONNECTED */ : 0);
-    put32(8, connected ? 2 : 0);   // en0
+    put32(8, !connected ? 0 : loop ? 1 : 2);
     put32(12, 0);
     auto addr_out = [&](int po, int lo, const sockaddr_storage& sa, socklen_t len) {
         uint32_t p = ptr(po), cap = u32(lo);

@@ -37,6 +37,8 @@
 #include "ipsw.h"   // native/ipsw: IPSW -> package
 #include "../shared/jb_boot.h"
 #include "../shared/jbme_install.h"
+#include "../shared/mis_shim.h"
+#include "../shared/store_shim.h"
 #include "../shared/ipa_server.h"
 #include "../shared/store_server.h"   // apprt/shared: backend for the stock App Store app
 
@@ -363,6 +365,19 @@ static void seed_tls_shim(const std::string& ov, NSString* res = @"tlsshim") {
     }
     set_exec_rule(kTlsShimRule, true);
 }
+// iOS 8+: installd accepts decrypted IPAs (apprt/shared/mis_shim.h).
+static void seed_mis_shim(const std::string& pkg, const std::string& ov) {
+    NSString* dylib = [NSBundle.mainBundle pathForResource:@"misshim" ofType:@"guest"];
+    std::error_code ec;
+    std::filesystem::create_directories(ov + "/usr/lib/purplish", ec);
+    if (!dylib || !std::filesystem::copy_file(dylib.UTF8String, ov + "/usr/lib/purplish/misshim.dylib",
+                                              std::filesystem::copy_options::overwrite_existing, ec) ||
+        !mis_shim_unrestrict_installd(pkg + "/rootfs", ov)) {
+        LOG("misshim: seed failed, installd will refuse IPAs");
+        return;
+    }
+    set_exec_rule(kMisShimRule, true);
+}
 // JailbreakMe 3.0 on iOS 4.x and 2.0 on iOS 3.1.x (apprt/ios/guest/jbme.c; jbme-armv6, which armv7 boards run too):
 // the payload-PDF hook in Safari, the downloading Cydia icon in SpringBoard; the host half is ios_user_guest_event.
 static const char* const kJbmeRule = "/Applications/MobileSafari.app/:DYLD_INSERT_LIBRARIES=/usr/lib/purplish/jbme.dylib";
@@ -441,6 +456,13 @@ static bool seed_app_installer(const std::string& pkg, const std::string& ov) {
     set_exec_rule(kJbmeRule, false);
     set_exec_rule(kJbmeSbRule, false);
     set_exec_rule(kCydiaUiRule, false);
+    set_exec_rule(kMisShimRule, false);
+    set_exec_rule(kStoreShimRule, false);
+    if (const ipsw::Firmware* f8 = ipsw::known_firmware(profile_name()); f8 && atoi(f8->version) >= 8) {
+        seed_mis_shim(pkg, ov);
+        NSString* ss = atoi(f8->version) == 8 ? [NSBundle.mainBundle pathForResource:@"storeshim" ofType:@"guest"] : nil;
+        if (store_shim_seed(ov, ss ? ss.UTF8String : "")) set_exec_rule(kStoreShimRule, true);
+    }
     if (const ipsw::Firmware* fc = ipsw::known_firmware(profile_name()); fc && fc->version[0] >= '3' && fc->version[0] <= '6' &&
         fc->version[1] == '.')
         seed_cydia_ui(ov);
