@@ -313,12 +313,24 @@ static void gles_pace(kern::Task* t, uint32_t rt, mem::GuestMem& m) {
     gfx::note_paced_present();
 }
 
-static void gles_service(mem::GuestMem& m, uint32_t rt) {
-    if (!gles_trace_where) gles_trace_where = gles_where;
+static std::weak_ptr<gfx::Gfx> g_gles_gfx;
+static void* gles_hold(void* o, uint32_t id, uint32_t va, uint32_t len, void** host, uint64_t* serial) {
+    auto gfx = g_gles_gfx.lock();
+    return gfx ? gfx->hold(o, id, va, len, host, serial) : nullptr;
+}
+// The GL host's view of a task's memory, for a call by one of its threads.
+static gles::GuestMemory gles_guest_memory(mem::GuestMem* m) {
     gles::GuestMemory gm;
-    gm.opaque = &m;
+    gm.opaque = m;
     gm.rw = gles_rw;
     gm.translate = gles_translate;
+    gm.hold = gles_hold;
+    gm.unhold = gfx::Gfx::unhold;
+    return gm;
+}
+static void gles_service(mem::GuestMem& m, uint32_t rt) {
+    if (!gles_trace_where) gles_trace_where = gles_where;
+    gles::GuestMemory gm = gles_guest_memory(&m);
     // Debug: dump_task shows a thread here (or blocked on the app-inactive gate) as "gles" + its r7 chain.
     kern::Thread* th = kern::Kernel::current();
     if (th && th->task && !th->task->gl_used.load(std::memory_order_relaxed)) th->task->gl_used.store(true, std::memory_order_relaxed);
@@ -814,10 +826,7 @@ int main(int argc, char** argv) {
             gc.sync_surface = [](uint32_t address) {   // on the swapping guest thread: its task's GL contexts
                 kern::Thread* th = kern::Kernel::current();
                 if (!g_gles || !th || !th->task || !th->task->mem) return;
-                gles::GuestMemory gm;
-                gm.opaque = th->task->mem;
-                gm.rw = gles_rw;
-                gm.translate = gles_translate;
+                gles::GuestMemory gm = gles_guest_memory(th->task->mem);
                 g_gles->writeback(gm, address);
             };
 #endif
@@ -840,6 +849,9 @@ int main(int argc, char** argv) {
             }
         };
         gfxDev = std::make_shared<gfx::Gfx>(gc);
+#ifdef IOS_USER_GLES
+        g_gles_gfx = gfxDev;
+#endif
         gfx::registerUserClients(gfxDev);
     }
     media::registerUserClients(gfxDev);
@@ -1288,9 +1300,12 @@ int main(int argc, char** argv) {
         }
         fprintf(stderr, "ios-user: iOS booting again (warm) at %.1f s\n", since_start());
     };
+    k.on_task_mem_gone = [gfx = std::weak_ptr<gfx::Gfx>(gfxDev)](mem::GuestMem* m) {
+        if (auto g = gfx.lock()) g->forgetSpace(m);
 #ifdef IOS_USER_GLES
-    if (g_gles) k.on_task_mem_gone = [](mem::GuestMem* m) { g_gles->drop_owner(m); };   // gles_service's opaque
+        if (g_gles) g_gles->drop_owner(m);   // gles_service's opaque
 #endif
+    };
     k.on_reboot = [&, argv](int howto) {
         g_reboots++;
         if (g_halt_next.exchange(false) && !(howto & 8)) {

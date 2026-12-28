@@ -248,6 +248,47 @@ uint32_t Gfx::allocState(UserClientHost* host) {
     return a;
 }
 
+static std::atomic<uint64_t> g_serial{0};   // Surface::serial
+
+void* Gfx::hold(const void* space, uint32_t id, uint32_t va, uint32_t len, void** host, uint64_t* serial) {
+    auto in = [&](uint32_t start, uint64_t size) { return start && va >= start && (uint64_t)va + len <= start + size; };
+    // va's byte in s, sharing ownership of the memory it is in; null when the range is not in a mapping of s here.
+    auto at = [&](Surface& s) -> std::shared_ptr<uint8_t> {
+        if (s.hasHost()) {
+            for (auto& t : s.tasks)
+                if (t.space == space && in(t.addr, s.hostSize)) {
+#ifdef IOS_USER_SOFT_MMU
+                    return std::shared_ptr<uint8_t>(s.memObj, s.hostBase() + (va - t.addr));
+#else
+                    return std::shared_ptr<uint8_t>(s.hostMem, s.hostBase() + (va - t.addr));
+#endif
+                }
+        }
+        if (!s.wrapAlias) return {};
+        const uint64_t size = s.wrapAliasLen - s.wrapDelta;   // wrapped: the client's own pages, through the alias
+        auto alias = [&](uint32_t start) {
+            return std::shared_ptr<uint8_t>(s.wrapAlias, s.wrapAlias.get() + s.wrapDelta + (va - start));
+        };
+        if (s.owner && s.owner->space == space && in(s.address, size)) return alias(s.address);
+        for (auto& v : s.views)
+            if (v.space == space && in(v.addr, size)) return alias(v.addr);
+        return {};
+    };
+    std::lock_guard<std::mutex> lk(mu);
+    std::shared_ptr<uint8_t> p;
+    Surface* found = nullptr;
+    auto named = surfaces.find(id);
+    if (named != surfaces.end() && (p = at(*named->second))) found = named->second.get();
+    for (auto it = surfaces.begin(); !found && it != surfaces.end(); ++it)
+        if ((p = at(*it->second))) found = it->second.get();
+    if (!found) return nullptr;
+    *host = p.get();
+    *serial = found->serial;
+    return new std::shared_ptr<uint8_t>(std::move(p));
+}
+
+void Gfx::unhold(void* hold) { delete static_cast<std::shared_ptr<uint8_t>*>(hold); }
+
 bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
     if (!host) return false;
 #ifdef IOS_USER_SOFT_MMU
@@ -262,9 +303,11 @@ bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
             if (!s.memObj || !s.memObj->host_ptr()) { s.memObj.reset(); return false; }
             s.hostSize = total;
             s.stateOff = px;
+            s.serial = ++g_serial;
         }
         if (!s.maps.count(host)) {
-            uint32_t a = host->map_object(s.memObj, s.hostSize);
+            Surface::Task& t = s.task(host);
+            uint32_t a = t.addr ? t.addr : host->map_object(s.memObj, s.hostSize);
 #else
     if (!s.wrapped && host->map_shared) {
         if (!s.hostMem) {
@@ -278,11 +321,14 @@ bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
             s.hostMem = std::shared_ptr<uint8_t>((uint8_t*)p, [total](uint8_t* q) { munmap(q, total); });
             s.hostSize = total;
             s.stateOff = px;
+            s.serial = ++g_serial;
         }
         if (!s.maps.count(host)) {
-            uint32_t a = host->map_shared(s.hostMem.get(), s.hostSize);
+            Surface::Task& t = s.task(host);
+            uint32_t a = t.addr ? t.addr : host->map_shared(s.hostMem.get(), s.hostSize);
 #endif
             if (!a) return false;
+            t.addr = a;
             s.maps[host] = a;
             if (cfg.trace) fprintf(stderr, "[gfx] surface %u mapped at 0x%08x (host %p)\n", s.id, a, (void*)host);
         }
@@ -314,6 +360,7 @@ bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
             s.wrapAlias = std::shared_ptr<uint8_t>((uint8_t*)p, [hlen](uint8_t* q) { munmap(q, hlen); });
             s.wrapAliasLen = hlen;
             s.wrapDelta = delta;
+            s.serial = ++g_serial;
         }
     }
     if (s.owner != host) {
@@ -553,6 +600,43 @@ static void nv12Row(bool full, const uint8_t* yr, const uint8_t* cr, int skip, u
     }
 }
 
+Surface::Task& Surface::task(const UserClientHost* h) {
+    for (auto& t : tasks)
+        if (t.space == h->space && t.pid == h->pid) return t;
+    tasks.push_back(Task{h->space, h->pid});
+    return tasks.back();
+}
+
+void Gfx::release(Surface& s, UserClientHost* host) {
+    for (auto it = s.tasks.begin(); it != s.tasks.end(); ++it) {
+        if (it->space != host->space || it->pid != host->pid) continue;
+        // refs 0: mapped by a lock alone, not counted: it stays.
+        if (!it->refs || --it->refs) return;
+        if (it->addr && host->unmap_shared) {
+            for (auto m = s.maps.begin(); m != s.maps.end();)
+                m = m->first->space == host->space && m->first->pid == host->pid ? s.maps.erase(m) : std::next(m);
+            host->unmap_shared(it->addr, s.hostSize);
+        }
+        s.tasks.erase(it);
+        return;
+    }
+}
+
+void Gfx::forgetSpace(const void* space) {
+    std::lock_guard<std::mutex> lk(mu);
+    for (auto it = surfaces.begin(); it != surfaces.end();) {
+        Surface& s = *it->second;
+        uint32_t held = 0;
+        for (auto t = s.tasks.begin(); t != s.tasks.end();)
+            if (t->space == space) { held += t->refs; t = s.tasks.erase(t); } else ++t;
+        for (auto m = s.maps.begin(); m != s.maps.end();)
+            m = m->first->space == space ? s.maps.erase(m) : std::next(m);
+        s.refs -= std::min(held, s.refs);
+        if (held && !s.refs && s.id != 1) it = surfaces.erase(it);
+        else ++it;
+    }
+}
+
 void Gfx::dropHost(UserClientHost* host) {
     std::lock_guard<std::mutex> lk(mu);
     statePages.erase(host);
@@ -602,6 +686,7 @@ void Gfx::setSize(uint32_t w, uint32_t h) {
 #endif
             s->hostSize = s->stateOff = 0;
             s->maps.clear();
+            for (auto& t : s->tasks) t.addr = 0;
             s->views.clear();
             s->owner = nullptr;
             s->address = s->statePtr = 0;

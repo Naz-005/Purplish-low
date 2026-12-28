@@ -22,6 +22,13 @@ struct GuestMemory {
     // The pointer must stay valid while the page stays mapped: the renderer keeps it for the
     // lifetime of an IOSurface binding (like a GPU MMU) and writes frames through it.
     void* (*translate)(void* opaque, uint32_t va, bool write) = nullptr;
+    // The memory behind this task's IOSurface mapping at [va, va + len) (id: the surface, 0 to find it by the
+    // address), with a reference that keeps it until unhold, as the GPU's own mapping does whatever the app
+    // releases. *host is va's byte, contiguous for len; *serial names that memory and is never used again.
+    // Null: va is not in a surface mapping (the pages are then found with translate). Both set or neither.
+    void* (*hold)(void* opaque, uint32_t id, uint32_t va, uint32_t len, void** host, uint64_t* serial) = nullptr;
+    void (*unhold)(void* hold) = nullptr;
+#define GLES_HOST_HAS_HOLD 1
 };
 
 // qemu_call_t (contrib/armv6-toolchain/qemu-call.h), frozen at 52 bytes.

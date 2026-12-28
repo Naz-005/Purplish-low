@@ -223,6 +223,7 @@ struct CoreSurfaceClient : UserClient {
                     s->height, s->pixelFormat, s->bytesPerRow, s->allocSize, s->bytesPerElement, s->planes.size(), s->address);
         int r = infoOut(*s, out, outSize);
         if (r) g->surfaces.erase(s->id);
+        else g->retain(*s, caller ? caller : host);
         return r;
     }
 
@@ -422,6 +423,7 @@ struct CoreSurfaceClient : UserClient {
                     auto s = g->find(boundId);
                     if (!s) return kIOReturnNotFound;
                     s->refs++;
+                    g->retain(*s, caller ? caller : host);
                     if (stOutSize) *stOutSize = outCap;
                     return infoOut(*s, stOut, stOutSize);
                 }
@@ -439,6 +441,7 @@ struct CoreSurfaceClient : UserClient {
                 std::lock_guard<std::mutex> lk(g->mu);
                 auto s = g->find((uint32_t)sIn[0]);
                 if (!s) return kIOReturnNotFound;
+                g->release(*s, caller ? caller : host);
                 if (s->id != 1 && --s->refs == 0) g->surfaces.erase(s->id);
                 return kIOReturnSuccess;
             }
@@ -470,6 +473,7 @@ struct CoreSurfaceClient : UserClient {
                 auto s = g->find((uint32_t)sIn[0]);
                 if (!s) return kIOReturnNotFound;
                 s->refs++;
+                g->retain(*s, caller ? caller : host);
                 if (stOutSize) *stOutSize = outCap;
                 return infoOut(*s, stOut, stOutSize);
             }
@@ -504,6 +508,7 @@ struct CoreSurfaceClient : UserClient {
                 if (stOutSize) *stOutSize = outCap;
                 int r = infoOut(*s, stOut, stOutSize);
                 if (r) g->surfaces.erase(s->id);
+                else g->retain(*s, caller ? caller : host);
                 return r;
             }
             case 7: case 10: case 14: case 15: case 21:  // YCbCr set/get, bind accel, remove notify: accepted
