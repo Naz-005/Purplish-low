@@ -202,10 +202,13 @@ Ret sys_connect(Kernel& k, const uint32_t* a) {
     if (int e; !sa_in(k, a[1], a[2], sa, l, false, &e)) return Ret::fail(e);
     if (Ret rr; net::connect_hook(k, a[0], &sa, l, rr)) return rr;   // PF_SYSTEM kernel controls (net/)
     net::rewrite_connect(&sa, l);
+    // Before the connect, as xnu unp_connect sets unp_peercred before the acceptor can see the socket. Noted
+    // after it, launchd could accept and ask LOCAL_PEERCRED first, got the host uid, closed the connection, and
+    // launchctl bootstrap died of SIGPIPE on its first launch_msg: no boot (iOS 7, rare).
+    if (sa.ss_family == AF_UNIX) note_peer(k, s);
     int r = hostio::connect(s, (sockaddr*)&sa, l);
     const int err = r < 0 ? errno : 0;
     net::log_connect(k.task().pid, &sa, l, r, err);
-    if (r == 0 && sa.ss_family == AF_UNIX) note_peer(k, s);
     if (k.trace || r < 0) fprintf(stderr, "[net] %d connect(family %d) -> %d %s\n", k.task().pid, sa.ss_family, r, r < 0 ? strerror(err) : "");
     return r < 0 ? Ret::fail(err) : Ret::ok(0);
 }
