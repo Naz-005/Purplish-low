@@ -650,13 +650,16 @@ final class EmuModel: ObservableObject {
     /// An IPA is being copied in, handed to iOS, or installing: Install App is off until it is done or failed.
     @Published private(set) var installAdding = false
     var installBusy: Bool { installAdding || install.kind == .installing || install.kind == .waiting }
+    /// iPhone OS 1.x has no MobileInstallation (no third-party apps).
+    var installSupported: Bool { !osVersion.hasPrefix("1.") }
     /// One app at a time, and only while iOS runs (nothing queues).
-    var canInstall: Bool { phase == .running && !installBusy }
+    var canInstall: Bool { installSupported && phase == .running && !installBusy }
 
     /// File picked in Files: copy it into the app (off the main thread: IPAs can be large), then hand it to iOS.
     func installIPA(from url: URL) {
         guard canInstall else {
-            installError = phase != .running ? "Start iOS first, then install \(url.lastPathComponent)."
+            installError = !installSupported ? "iPhone OS \(osVersion) cannot install apps."
+                : phase != .running ? "Start iOS first, then install \(url.lastPathComponent)."
                 : "Another app is installing. Try \(url.lastPathComponent) again when it is done."
             return
         }
