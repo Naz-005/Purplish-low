@@ -263,6 +263,8 @@ final class EmuModel: ObservableObject {
         didSet { UserDefaults.standard.set(startView.rawValue, forKey: "startView") }
     }
     @Published var showSettings = false    // startup page as a sheet over the phone
+    @Published var showMenu = false        // the corner button's sheet (DeviceMenuSheet), presented by RootView
+    @Published var menuKeys = false        // that sheet also has Sleep/Wake and volume (Buttons: Hidden)
     @Published var path: [Route] = []
     @Published var tab: Tab = .devices { didSet { if tab != oldValue { path = [] } } }
     /// The host waits for the JIT debugger forever (main.mm); after this long in the foreground the UI calls it an error.

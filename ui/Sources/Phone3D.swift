@@ -41,7 +41,6 @@ struct Stage3DView: View {
     /// false while Adaptive shows the 2D phone: the stage stays alive (model loaded, shaders compiled) but hidden and
     /// paused, so leaving Adaptive fades in a ready phone instead of a blank view that is still loading.
     var active = true
-    @State private var menuOpen = false
     @State private var dropToken = 0          // bump = play the intro
     @State private var panelIn = true         // picker panel up; down (off the bottom) while the intro plays
 
@@ -132,7 +131,7 @@ struct Stage3DView: View {
                     }
                     let column = PhoneView.sideColumn(ins)
                     (column ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
-                        if !PlatformInfo.windowChrome { CornerMenu(open: $menuOpen) }
+                        if !PlatformInfo.windowChrome { CornerMenu() }
                         // Short host (iPhone SE): Real Size runs the top edge, and its Sleep/Wake button, off the screen.
                         if mode == .real && !PlatformInfo.windowChrome && PhoneView.realLayout(width: g.size.width, W: W, H: H, ins: ins, fit: m.displayMode == .fit).trim > 0 {
                             HoldGlassButton(symbol: "power", width: 22, label: "Sleep/Wake") { m.backend.button(.power, down: $0) }
