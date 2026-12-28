@@ -850,9 +850,39 @@ final class EmuModel: ObservableObject {
         }
     }
 
+    /// Low-memory notice (DevicePickerPanel): an iOS that needs more memory than iOS lets the app use here
+    /// (JitCache.fit), before the first Restore or Power On. Holds what to go on with once it is read. Asked once per
+    /// launch, or never again, for each iOS version.
+    enum LowRAMStep { case start, restore }
+    @Published var lowRAMNotice: LowRAMStep?
+    private var lowRAMSeen: Set<String> = []   // iOS versions accepted in this launch
+    private var lowRAMKey: String { "lowRAMNoticeOff." + osVersion }
+    private func askLowRAM(_ step: LowRAMStep) -> Bool {
+        guard JitCache.fit(firmware.profile) != .fine, !lowRAMSeen.contains(osVersion),
+              !UserDefaults.standard.bool(forKey: lowRAMKey) else { return false }
+        lowRAMNotice = step
+        return true
+    }
+    var lowRAMTitle: String { (JitCache.fit(firmware.profile) == .short ? "Not Enough" : "Low") + " Memory for iOS \(osVersion)" }
+    var lowRAMText: String {
+        (JitCache.fit(firmware.profile) == .short
+            ? "It may start, but most apps will close or not open. "
+            : "It will work, but it will be slow at times, and apps and games may freeze, close or not open. ")
+            + "This is a known limit of devices with \(JitCache.noticeRAM) GB of RAM or less and can't be fixed. "
+            + "iOS \(JitCache.bestMajor) and earlier run better on this device."
+    }
+    func acceptLowRAM(_ step: LowRAMStep, never: Bool) {
+        lowRAMSeen.insert(osVersion)
+        if never { UserDefaults.standard.set(true, forKey: lowRAMKey) }
+        switch step {
+        case .start: start()
+        case .restore: buildRootfs()
+        }
+    }
+
     /// Device picked in the startup list while .ready: boot iOS and show the phone (boot logo).
     func start() {
-        guard device.hasOS, phase == .ready || phase == .off else { return }
+        guard device.hasOS, phase == .ready || phase == .off, !askLowRAM(.start) else { return }
         phase = .booting
         eraseQueued = false   // a queued erase happens in this boot
         erased = false
@@ -862,7 +892,7 @@ final class EmuModel: ObservableObject {
 
     /// Restore tapped while .needRootfs.
     func buildRootfs() {
-        guard device.hasOS, phase == .needRootfs else { return }
+        guard device.hasOS, phase == .needRootfs, !askLowRAM(.restore) else { return }
         showSettings = false      // the restore plays on the 3D phone
         rootfsProgress = 0
         phase = .installing
@@ -911,6 +941,57 @@ final class EmuModel: ObservableObject {
 enum JitCache {
     static let choices = [128, 192, 256, 384, 512, 768, 1024]
     static var ramGB: Int { Int((ProcessInfo.processInfo.physicalMemory + (512 << 20)) >> 30) }
+    /// iOS lets one app use about 2 GB here (devices with up to 4 GB: iPhone 8 .. SE 2, 11 Pro), and the emulated iOS
+    /// needs nearly all of it. IOSUSER_JIT_BUDGET_MB (test: a smaller limit) counts too.
+    static let lowMemory: Bool = {
+        #if os(iOS)
+        if let b = getenv("IOSUSER_JIT_BUDGET_MB").flatMap({ Int(String(cString: $0)) }), b > 0, b < 3000 { return true }
+        return ramGB <= 4
+        #else
+        return false
+        #endif
+    }()
+    /// Test: a smaller limit for the app (purplish.env).
+    private static let testLimitMB = getenv("IOSUSER_JIT_BUDGET_MB").flatMap { Int(String(cString: $0)) }.flatMap { $0 > 0 ? $0 : nil }
+    /// What iOS lets the app use in all (MB): 2098 on 4 GB phones, 3374 on 8 GB; it differs between models with the same
+    /// RAM, so it is read here. No limit reported: about what a device with this RAM gives.
+    static let appLimitMB: Int = {
+        #if os(iOS)
+        if let testLimitMB { return testLimitMB }
+        var i = task_vm_info_data_t()
+        var n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let ok = withUnsafeMutablePointer(to: &i) { p in
+            p.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) }
+        } == KERN_SUCCESS
+        let left = os_proc_available_memory()
+        return ok && left > 0 ? (left + Int(i.phys_footprint)) >> 20 : ramGB * 512
+        #else
+        return .max
+        #endif
+    }()
+    /// RAM the notice names; under a test limit, the RAM of a phone with that limit.
+    static var noticeRAM: Int { testLimitMB.map { $0 >= 2000 ? 4 : $0 >= 1500 ? 3 : 2 } ?? ramGB }
+
+    enum Fit { case fine, tight, short }   // tight: big games suffer; short: stock apps too
+    /// How an emulated iOS fits in the app's limit. MB needed on an iPhone, measured 2026-12-28 (Mac limit sweeps with
+    /// Temple Run 2 and Safari, Music, Phone, + 250 for the phone app, checked against phone logs). apps: Home and one
+    /// stock app; games: the game's peak + 200. iOS 5 and earlier need less than any supported device gives.
+    static func fit(_ profile: String, limit: Int = appLimitMB) -> Fit {
+        guard let r = profile.range(of: "ios"), let major = Int(profile[r.upperBound...].prefix { $0.isNumber }) else { return .fine }
+        let need: (apps: Int, games: Int)
+        switch major {
+        case ..<6: return .fine
+        case 6: need = (1100, 1450)
+        case 7: need = profile.hasSuffix(":n51ap") ? (1450, 1850) : (1250, 1650)   // arm64 : 32-bit
+        case 8: need = (1700, 2200)
+        case 9: need = (2000, 2450)
+        default: need = (2400, 2900)
+        }
+        return limit < need.apps ? .short : limit < need.games ? .tight : .fine
+    }
+    /// Newest major version that fits with room for games.
+    static var bestMajor: Int { (6...9).reversed().first { fit("ios\($0):n51ap") == .fine } ?? 5 }
+
     static var availableMB: Int {
         #if os(iOS)
         return Int(os_proc_available_memory() >> 20)
