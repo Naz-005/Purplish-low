@@ -122,9 +122,6 @@ extern "C" __attribute__((weak)) int ios_user_reboot_hook(int howto) {
 
 // ios_user_request_reboot: the host app restarts iOS (as launchd's reboot() would, minus the shutdown). False when
 // this run cannot (no --on-reboot warm, or not booted yet).
-// Accelerometer + gyro HID services: iOS 4 and later (iOS 6 first; the iPhone 4 has both since 4.0).
-static bool motion_sensors() { return atoi(profile::os().version) >= 4; }
-
 static std::function<void(int)> g_host_reboot;
 extern "C" bool ios_user_request_reboot(int howto) {
     if (!g_host_reboot) return false;
@@ -727,9 +724,9 @@ int main(int argc, char** argv) {
         hc.touchPoints = profile::os().touch_points;
         hc.v6 = profile::os().hid_v6;
         hidDev = hid::Hid::create(hc);
-        // Also publishes CMHIDTouchscreen / CMHIDButtons, and on iOS 4+ CMHIDAccelerometer / CMHIDGyro
-        // (motion events use each version's IOHIDEvent layout; iOS 3 has no gyro and stays without).
-        hid::registerUserClients(hidDev, motion_sensors(), profile::os().version[0] == '6');
+        // Also publishes CMHIDTouchscreen / CMHIDButtons / CMHIDAccelerometer, and on iOS 4+ CMHIDGyro
+        // (motion events use each version's IOHIDEvent layout).
+        hid::registerUserClients(hidDev, atoi(profile::os().version) >= 4, profile::os().version[0] == '6');
     }
     // Networking (net/): en0 Wi-Fi over host sockets; seeds the overlay's network preferences and
     // publishes the Wi-Fi IOKit entries (before load_device_tree). --net off: lo0 only.
@@ -1417,7 +1414,7 @@ int main(int argc, char** argv) {
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             double t = since_start();
-            if (motion_sensors() && ++intervalTick % 25 == 1) {   // guest ReportInterval -> hid (0.5 s poll)
+            if (++intervalTick % 25 == 1) {   // guest ReportInterval -> hid (0.5 s poll)
                 std::lock_guard<std::mutex> g(k.ipc.mu);
                 std::vector<kern::iokit::Entry*> st{k.registry->root()};
                 while (!st.empty()) {

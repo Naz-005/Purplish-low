@@ -9,12 +9,9 @@ import UniformTypeIdentifiers
 // panel. The one stage stays up throughout, so power on/off is the stage's own animation.
 
 enum MacActions {
-    /// Rotate: portrait <-> turned a quarter right (its top to the right). iOS 4 and later: the guest needs the
-    /// accelerometer to follow (native/main.cpp motion_sensors).
+    /// Rotate: portrait <-> turned a quarter right (its top to the right). The guest follows its accelerometer.
     static func canRotate(_ m: EmuModel) -> Bool {
-        let up = m.showPhone && (m.phase == .running || m.phase == .booting)
-        let os = Int(m.osVersion.split(separator: ".").first ?? "") ?? 0
-        return up && os >= 4
+        m.showPhone && (m.phase == .running || m.phase == .booting)
     }
     /// The quarter turn: not in Free (the phone is turned by hand there; roll is Best Fit's).
     static func canQuarterTurn(_ m: EmuModel) -> Bool { canRotate(m) && m.displayMode != .free }
@@ -399,7 +396,7 @@ final class StageWindow: NSWindow {
               let c = e.charactersIgnoringModifiers?.lowercased(), c == "a" || c == "d" else { return false }
         if e.type == .keyUp { keysDown.remove(c) }
         else {
-            guard !settingsOpen, MacActions.canRotate(m) else { return false }   // iOS 4+: it has an accelerometer
+            guard !settingsOpen, MacActions.canRotate(m) else { return false }
             keysDown.insert(c)
         }
         tiltKeys = (keysDown.contains("a") ? 1 : 0) - (keysDown.contains("d") ? 1 : 0)
