@@ -736,7 +736,7 @@ static void seed_mis_shim(const std::string& pkg, const std::string& ov) {
 }
 
 static bool seed_app_installer(const std::string& pkg, const std::string& ov) {
-    // App installs are tested on iOS 3 to 7 (App Store path), 8 (App Store path, storeshim) and 9 and 10 (LaunchServices); iPhone OS 1 boots without them here.
+    // App installs are tested on iOS 3 to 7 (App Store path), 8 and 9 (App Store path, storeshim) and 10 (LaunchServices); iPhone OS 1 boots without them here.
     // The per-app fixes (appcompat.dylib) are iOS 6 only.
     set_app_compat_env(false);   // seed_app_compat turns it back on (iOS 6)
     set_exec_rule(kTlsShimRule, false);
@@ -764,7 +764,7 @@ static bool seed_app_installer(const std::string& pkg, const std::string& ov) {
     if (is_ios6()) seed_app_compat(ov);
     if (ios8plus) {
         seed_mis_shim(pkg, ov);
-        if (store_shim_seed(ov, om == "8" ? guest_resource(@"storeshim") : "")) set_exec_rule(kStoreShimRule, true);
+        if (store_shim_seed(ov, om == "8" || om == "9" ? guest_resource(@"storeshim") : "")) set_exec_rule(kStoreShimRule, true);
     }
     // armv6 guests: the armv6 builds (armv6fix.py). iPhone OS 1/2 always are.
     bool v6 = om == "1" || om == "2" || armv6;

@@ -1,4 +1,4 @@
-// iOS 8 App Store path for IPA installs: itunesstored gets storeshim.dylib (apprt/ios/guest/storeshim.c) through
+// iOS 8 and 9 App Store path for IPA installs: itunesstored gets storeshim.dylib (apprt/ios/guest/storeshim.c) through
 // IOSUSER_EXEC_ENV (it has no __RESTRICT section, so the stock binary takes it).
 #pragma once
 #include <unistd.h>

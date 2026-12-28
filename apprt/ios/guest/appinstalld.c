@@ -544,8 +544,8 @@ static int proc_pid(const char* comm) {
 static int springboard_running(void) { return proc_pid("SpringBoard") != 0; }   // -1 (cannot tell): do not hold installs back
 
 // iOS 8+: MobileInstallationInstall is gone; installs go through LaunchServices (lsd -> installd), which also registers
-// the app, so SpringBoard shows its icon. On iOS 8 this is only the fallback: storeshim.dylib in itunesstored makes it
-// take our unsigned URL bag, so the App Store path works. Not on 9 and 10: the bag is refused there (the internal-build
+// the app, so SpringBoard shows its icon. On iOS 8 and 9 this is only the fallback: storeshim.dylib in itunesstored makes it
+// take our unsigned URL bag, so the App Store path works. Not on 10: the bag is refused there (the internal-build
 // mark that allows it shows on screen from iOS 8, see ipa_server_seed_internal_build), so no placeholder icon.
 // The bundle id for the options comes from the host server's manifest (empty without the server).
 static void manifest_bid(const char* name, char* out, long n) {

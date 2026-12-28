@@ -70,7 +70,7 @@ xcrun -sdk iphoneos clang -target arm64-apple-ios8.0 -isysroot /dev/null -nostdl
   -fno-builtin -dynamiclib -Wl,-not_for_dyld_shared_cache -install_name /usr/lib/purplish/misshim.dylib "$here/misshim.c" -L"$om" -lSystem -lmis \
   -o "$om/misshim.arm64.dylib"
 lipo -create "$om/misshim.armv7.dylib" "$om/misshim.arm64.dylib" -output "$out/misshim.dylib"
-# storeshim.dylib: iOS 8 itunesstored takes our unsigned URL bag (see storeshim.c). Same slices.
+# storeshim.dylib: iOS 8 and 9 itunesstored takes our unsigned URL bag (see storeshim.c). Same slices.
 sed 's/armv7-ios/arm64-ios/g' "$here/libobjc.tbd" > "$om/libobjc.tbd"
 xcrun -sdk iphoneos clang -target armv7-apple-ios8.0 -isysroot /dev/null -nostdlib -mno-thumb -O1 -w -fno-stack-protector -dynamiclib \
   -Wl,-not_for_dyld_shared_cache -install_name /usr/lib/purplish/storeshim.dylib "$here/storeshim.c" -L"$here" -lSystem -lobjc -o "$om/storeshim.armv7.dylib"

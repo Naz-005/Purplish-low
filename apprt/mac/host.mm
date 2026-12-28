@@ -460,7 +460,7 @@ static bool seed_app_installer(const std::string& pkg, const std::string& ov) {
     set_exec_rule(kStoreShimRule, false);
     if (const ipsw::Firmware* f8 = ipsw::known_firmware(profile_name()); f8 && atoi(f8->version) >= 8) {
         seed_mis_shim(pkg, ov);
-        NSString* ss = atoi(f8->version) == 8 ? [NSBundle.mainBundle pathForResource:@"storeshim" ofType:@"guest"] : nil;
+        NSString* ss = atoi(f8->version) <= 9 ? [NSBundle.mainBundle pathForResource:@"storeshim" ofType:@"guest"] : nil;
         if (store_shim_seed(ov, ss ? ss.UTF8String : "")) set_exec_rule(kStoreShimRule, true);
     }
     if (const ipsw::Firmware* fc = ipsw::known_firmware(profile_name()); fc && fc->version[0] >= '3' && fc->version[0] <= '6' &&
