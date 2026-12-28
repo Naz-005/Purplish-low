@@ -836,7 +836,7 @@ struct DeviceMenuPresenter: ViewModifier {
     }
 }
 
-/// The running device's options as rows of round buttons: screen mode, hardware keys, then apps, settings and power.
+/// The running device's options as rows of round buttons: screen mode, hardware keys, then apps, power and settings.
 /// Volume and Ring/Silent leave the sheet open; everything else closes it.
 struct DeviceMenuSheet: View {
     enum Next { case install, settings }
@@ -875,9 +875,9 @@ struct DeviceMenuSheet: View {
                     }
                     MenuCircle(title: m.installBusy ? "Installing…" : "Install App", symbol: "square.and.arrow.down") { go(.install) }
                         .disabled(!m.canInstall)
-                    MenuCircle(title: "Settings", symbol: "gearshape") { go(.settings) }
                     // Always here, whatever state iOS is in: the way back to the device picker.
                     MenuCircle(title: "Shut Down", symbol: "power") { m.showMenu = false; m.shutDown() }
+                    MenuCircle(title: "Settings", symbol: "gearshape") { go(.settings) }
                 }
             }
             .frame(maxWidth: 460)
