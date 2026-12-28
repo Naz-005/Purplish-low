@@ -132,9 +132,10 @@ Kernel::Kernel(Vfs& v, const SyscallTable& t, bool tr) : vfs(v), table(t), trace
         // Page shifts (4 KB pages): iOS 9 libsyscall mach_init sets vm_page_size / vm_kernel_page_size from these
         // (zero gave vm_page_size 1, so _simple_salloc's buffers and every page-rounded size went wrong).
         *(g_commpage + 0x24) = 12;   // _COMM_PAGE_USER_PAGE_SHIFT_32
-        // 64-bit device (A7+ kernel): 16 KB pages for arm64 tasks and the kernel; its 32-bit tasks still see 4 KB.
+        // 64-bit device: 16 KB pages for arm64 tasks; its 32-bit tasks see 4 KB. The kernel's own pages are 16 KB from
+        // the A9 on only (A7/A8 kernels use 4 KB): 32-bit libmalloc sizes and checks its large blocks with this one.
         *(g_commpage + 0x25) = profile::dev().arm64 ? 14 : 12;   // _COMM_PAGE_USER_PAGE_SHIFT_64 (32-bit kernel: no 16 KB pages)
-        *(g_commpage + 0x37) = profile::dev().arm64 ? 14 : 12;   // _COMM_PAGE_KERNEL_PAGE_SHIFT
+        *(g_commpage + 0x37) = profile::kernel16k() ? 14 : 12;   // _COMM_PAGE_KERNEL_PAGE_SHIFT
     }
 
     struct sigaction sa{};

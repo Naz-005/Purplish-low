@@ -238,6 +238,9 @@ uint32_t vm_map_anon(Kernel& k, Task& tt, uint32_t addr, uint32_t size, uint32_t
         // 64-bit task: 16K VM granule (xnu rounds the size and aligns the address to its map page).
         const uint32_t gpm = tt.mem->is64 ? 0x3fffu : mem::kPageMask;
         uint32_t align = mask + 1 > gpm + 1 ? mask + 1 : gpm + 1;
+        // A 32-bit task on a 16K kernel (A9, iOS 9+): the commpage says the kernel's pages are 16K (kernel.cpp), and its
+        // libmalloc takes a large block to be its own only if it starts on one ("pointer being freed was not allocated").
+        if (!tt.mem->is64 && profile::kernel16k() && align < 0x4000) align = 0x4000;
         const uint64_t len64 = ((uint64_t)size + gpm) & ~(uint64_t)gpm;
         uint32_t len = (uint32_t)len64;
         // xnu vm_map_enter: a size that rounds past the map (here a 32-bit task's 4 GB) fails. Truncated to 32
