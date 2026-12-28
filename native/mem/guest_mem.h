@@ -103,8 +103,8 @@ public:
     // Host address of guest address a (valid to the end of its 4K page only), or null if unmapped.
     // write=true breaks copy-on-write first, so the page may be stored to.
     uint8_t* page_ptr(uint32_t a, bool write);
-    // Host-contiguous shared memory backing [addr, addr+len) (both host-page aligned): pages that are
-    // not already backed that way are moved into a fresh shared region (contents kept). Null on failure.
+    // Host-contiguous shared memory backing [addr, addr+len) (any 4K pages): pages that are not already backed that way
+    // are moved into a fresh shared region (contents kept). Returns the host page that holds addr; null on failure.
     // The region stays alive as long as this task maps it.
     uint8_t* share_range(uint32_t addr, uint32_t len);
     // Store to a page that is NOWRITE: gives it a private frame. False if unmapped.

@@ -1574,7 +1574,7 @@ static void bindTaskMemory(UserClientHost& h, Task& t, Kernel& k) {
         uint32_t hs = addr & ~(hp - 1), delta = addr - hs;
         uint32_t hlen = (delta + size + hp - 1) & ~(hp - 1);
 #ifdef IOSUSER_SOFTMEM
-        uint8_t* src = share_range_quiesced(*kp, *st, hs, hlen);
+        uint8_t* src = share_range_quiesced(*kp, *st, addr, size);
 #else
         (void)kp;
         uint8_t* src = m->host_pages(hs);
