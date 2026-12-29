@@ -88,13 +88,33 @@ HOSTIO_FN int kevent(int kq, const struct kevent* ch, int nch, struct kevent* ev
 HOSTIO_FN void interrupt(pthread_t th);
 
 #ifndef IOS_USER_HOSTIO_EXTERN
+// A guest thread asleep in one of these calls is blocked, as on the device (kern/yield.h). Counted only when the call
+// is going to wait: the descriptor blocks and has nothing yet (a regular file always has). fseventsd's reader waits in
+// read() for as long as iOS runs; counted as running it made every yield on a one-core device last its whole quantum.
+struct MaySleep {
+    bool on = false;
+    MaySleep(int h, bool dontwait = false) {
+        if (!yield::t_guest || dontwait || h < 0) return;
+        const int e = errno;
+        pollfd p{h, POLLIN, 0};
+        if (::poll(&p, 1, 0) == 0) {
+            const int fl = ::fcntl(h, F_GETFL);
+            on = fl >= 0 && !(fl & O_NONBLOCK);
+        }
+        errno = e;
+        if (on) yield::block_begin();
+    }
+    ~MaySleep() { if (on) yield::block_end(); }
+    MaySleep(const MaySleep&) = delete;
+    MaySleep& operator=(const MaySleep&) = delete;
+};
 // perf (host/perf.h io_begin / io_end): a read / recv / accept / connect that took over 1 ms on a
 // non-regular file (socket, pipe, tty) counts as blocked, not as host-handler time.
-inline ssize_t read(int h, void* b, size_t n) { uint64_t t = perf::io_begin(); ssize_t r = ::read(h, b, n); perf::io_end(h, t); return r; }
+inline ssize_t read(int h, void* b, size_t n) { MaySleep w(h); uint64_t t = perf::io_begin(); ssize_t r = ::read(h, b, n); perf::io_end(h, t); return r; }
 inline ssize_t write(int h, const void* b, size_t n) { return ::write(h, b, n); }
 inline ssize_t pread(int h, void* b, size_t n, off_t off) { return ::pread(h, b, n, off); }
 inline ssize_t pwrite(int h, const void* b, size_t n, off_t off) { return ::pwrite(h, b, n, off); }
-inline ssize_t readv(int h, const iovec* v, int n) { uint64_t t = perf::io_begin(); ssize_t r = ::readv(h, v, n); perf::io_end(h, t); return r; }
+inline ssize_t readv(int h, const iovec* v, int n) { MaySleep w(h); uint64_t t = perf::io_begin(); ssize_t r = ::readv(h, v, n); perf::io_end(h, t); return r; }
 inline ssize_t writev(int h, const iovec* v, int n) { return ::writev(h, v, n); }
 inline int close(int h) { return ::close(h); }
 inline int fstat(int h, struct stat* st) { return ::fstat(h, st); }
@@ -109,16 +129,16 @@ inline int pipe(int fds[2]) { return ::pipe(fds); }
 inline int bind(int h, const sockaddr* a, socklen_t l) { return ::bind(h, a, l); }
 inline int connect(int h, const sockaddr* a, socklen_t l) { uint64_t t = perf::io_begin(); int r = ::connect(h, a, l); perf::io_end(h, t); return r; }
 inline int listen(int h, int backlog) { return ::listen(h, backlog); }
-inline int accept(int h, sockaddr* a, socklen_t* l) { uint64_t t = perf::io_begin(); int r = ::accept(h, a, l); perf::io_end(h, t); return r; }
+inline int accept(int h, sockaddr* a, socklen_t* l) { MaySleep w(h); uint64_t t = perf::io_begin(); int r = ::accept(h, a, l); perf::io_end(h, t); return r; }
 inline int shutdown(int h, int how) { return ::shutdown(h, how); }
 inline int setsockopt(int h, int lvl, int name, const void* v, socklen_t l) { return ::setsockopt(h, lvl, name, v, l); }
 inline int getsockopt(int h, int lvl, int name, void* v, socklen_t* l) { return ::getsockopt(h, lvl, name, v, l); }
 inline int getpeername(int h, sockaddr* a, socklen_t* l) { return ::getpeername(h, a, l); }
 inline int getsockname(int h, sockaddr* a, socklen_t* l) { return ::getsockname(h, a, l); }
 inline ssize_t sendto(int h, const void* b, size_t n, int fl, const sockaddr* a, socklen_t l) { return ::sendto(h, b, n, fl, a, l); }
-inline ssize_t recvfrom(int h, void* b, size_t n, int fl, sockaddr* a, socklen_t* l) { uint64_t t = perf::io_begin(); ssize_t r = ::recvfrom(h, b, n, fl, a, l); perf::io_end(h, t); return r; }
+inline ssize_t recvfrom(int h, void* b, size_t n, int fl, sockaddr* a, socklen_t* l) { MaySleep w(h, fl & MSG_DONTWAIT); uint64_t t = perf::io_begin(); ssize_t r = ::recvfrom(h, b, n, fl, a, l); perf::io_end(h, t); return r; }
 inline ssize_t sendmsg(int h, const msghdr* m, int fl) { return ::sendmsg(h, m, fl); }
-inline ssize_t recvmsg(int h, msghdr* m, int fl) { uint64_t t = perf::io_begin(); ssize_t r = ::recvmsg(h, m, fl); perf::io_end(h, t); return r; }
+inline ssize_t recvmsg(int h, msghdr* m, int fl) { MaySleep w(h, fl & MSG_DONTWAIT); uint64_t t = perf::io_begin(); ssize_t r = ::recvmsg(h, m, fl); perf::io_end(h, t); return r; }
 // perf: a poll / kevent that can sleep is a wait (charged to the guest's select / poll / kevent call).
 inline int poll(pollfd* p, nfds_t n, int timeout_ms) {
     uint64_t t = timeout_ms ? perf::wait_begin(perf::kKeyLabel | perf::kLabelHostPoll) : 0;
