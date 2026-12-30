@@ -2477,7 +2477,11 @@ private func configure(_ v: Phone3DSCNView, _ c: Phone3DController) {
 #endif
     if let a = env["PURPLISH_3D_AA"] { v.antialiasingMode = a == "4" ? .multisampling4X : a == "2" ? .multisampling2X : .none }
 #if os(iOS)
+    // Default render scale: cap at 2x instead of the device's native scale (3x on most current iPhones).
+    // Cuts fragment/GPU work and the view's framebuffer memory by ~4/9 with little visible loss on the
+    // small phone-model screen; PURPLISH_3D_SCALE still overrides this either way (e.g. =1.0 for even less).
     if let sc = env["PURPLISH_3D_SCALE"], let f = Double(sc) { v.contentScaleFactor = CGFloat(f) }
+    else { v.contentScaleFactor = min(v.contentScaleFactor, 2.0) }
 #endif
     v.scene = c.scene
     v.delegate = c
